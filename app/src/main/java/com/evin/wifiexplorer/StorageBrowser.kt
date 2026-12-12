@@ -39,7 +39,7 @@ object StorageBrowser {
                 else AuthenticationContext(username, password.toCharArray(), domain.ifBlank { null })
             val session = connection.authenticate(auth)
             (session.connectShare(share) as DiskShare).use { disk ->
-                val folder = path.trim('/').replace('/', '\\\\')
+                val folder = path.trim('/').replace('/', '\\')
                 return disk.list(folder).filter { it.fileName != "." && it.fileName != ".." }.map {
                     val directory = it.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value != 0L
                     RemoteEntry(it.fileName, directory, it.endOfFile)
