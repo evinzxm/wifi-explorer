@@ -26,6 +26,15 @@ android {
 }
 
 dependencies {
+    constraints {
+        implementation("org.bouncycastle:bcprov-jdk18on:1.84") {
+            version { strictly("1.84") }
+            because("Prevent incompatible Bouncy Castle versions from producing duplicate classes")
+        }
+        implementation("org.bouncycastle:bcutil-jdk18on:1.84") {
+            version { strictly("1.84") }
+        }
+    }
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
