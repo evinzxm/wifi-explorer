@@ -33,5 +33,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // LAN file access: SMB2/3, SFTP and FTP.
+    implementation("com.hierynomus:smbj:0.15.0")
+    implementation("com.hierynomus:sshj:0.41.2")
+    implementation("commons-net:commons-net:3.13.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
