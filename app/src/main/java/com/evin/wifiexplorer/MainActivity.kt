@@ -27,7 +27,15 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 data class PortResult(val port: Int, val service: String)
-data class HostResult(val ip: String, val ports: List<PortResult>)
+data class StorageService(val name: String, val port: Int, val protocol: String)
+data class HostResult(val ip: String, val ports: List<PortResult>) {
+    val storageServices: List<StorageService>
+        get() = buildList {
+            if (ports.any { it.port == 445 || it.port == 139 }) add(StorageService("Windows / NAS share", 445, "SMB"))
+            if (ports.any { it.port == 22 }) add(StorageService("Secure file transfer", 22, "SFTP"))
+            if (ports.any { it.port == 21 }) add(StorageService("File transfer", 21, "FTP"))
+        }
+}
 data class LocalSubnet(val localIp: String, val prefixLength: Int, val hosts: List<String>)
 
 class MainActivity : ComponentActivity() {
@@ -109,8 +117,13 @@ fun ExplorerScreen(context: Context) {
                         Column(Modifier.padding(12.dp)) {
                             Text(host.ip, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (host.ports.isEmpty()) "Device responding · no open TCP ports found"
-                                else host.ports.joinToString { "${it.port} · ${it.service}" },
+                                if (host.storageServices.isNotEmpty()) {
+                                    "Storage found: " + host.storageServices.joinToString { it.protocol }
+                                } else if (host.ports.isEmpty()) {
+                                    "Device responding · no open TCP ports found"
+                                } else {
+                                    host.ports.joinToString { "${it.port} · ${it.service}" }
+                                },
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
