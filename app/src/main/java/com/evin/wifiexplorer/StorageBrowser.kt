@@ -9,7 +9,10 @@ import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.share.DiskShare
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.sftp.SFTPClient
-import net.schmizz.sshj.transport.verification.PromiscuousVerifier
+import net.schmizz.sshj.transport.verification.HostKeyVerifier
+import java.security.MessageDigest
+import java.security.PublicKey
+import java.util.Base64
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
 
@@ -17,10 +20,10 @@ data class RemoteEntry(val name: String, val isDirectory: Boolean, val size: Lon
 
 object StorageBrowser {
     fun list(protocol: String, host: String, username: String, password: String,
-             domain: String, share: String, path: String): List<RemoteEntry> {
+             domain: String, share: String, path: String, fingerprint: String = ""): List<RemoteEntry> {
         return when (protocol) {
             "SMB" -> listSmb(host, username, password, domain, share, path)
-            "SFTP" -> listSftp(host, username, password, path)
+            "SFTP" -> listSftp(host, username, password, path, fingerprint)
             "FTP" -> listFtp(host, username, password, path)
             else -> error("Unsupported protocol")
         }
