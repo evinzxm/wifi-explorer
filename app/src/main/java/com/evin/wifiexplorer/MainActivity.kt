@@ -3,7 +3,6 @@ package com.evin.wifiexplorer
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
-import android.net.wifi.WifiManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.io.File
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -75,22 +75,31 @@ fun ExplorerScreen(context: Context) {
                             status = "Discovering devices on ${subnet.localIp}/${subnet.prefixLength}…"
                             val pinged = NetworkScanner.pingHosts(subnet.hosts)
                             results = pinged.map { HostResult(it, emptyList()) }
-                            status = "Stage 1/2: scanning common TCP ports on ${subnet.hosts.size} addresses…"
+                            status = "Stage 1/2: probing ${subnet.hosts.size} addresses for common TCP services…"
                             val common = NetworkScanner.scan(subnet.hosts, NetworkScanner.commonPorts) { done, total ->
-                                status = "Stage 1/2: common ports — $done / $total checks"
+                                status = "Stage 1/2: TCP discovery — $done / $total checks"
                             }
-                            val activeHosts = (pinged + common.filterValues { it.isNotEmpty() }.keys).distinct().sorted()
+
+                            // TCP attempts populate the kernel neighbor (ARP) cache even when a
+                            // device has no listening TCP service. Use valid ARP entries as an
+                            // additional discovery signal instead of requiring ping or open ports.
+                            val arpHosts = NetworkScanner.readArpHosts(subnet.hosts)
+                            val activeHosts = (pinged + arpHosts + common.filterValues { it.isNotEmpty() }.keys)
+                                .distinct().sorted()
+
                             results = activeHosts.map { HostResult(it, common[it].orEmpty().sortedBy { p -> p.port }) }
-                            status = "Stage 2/2: scanning remaining TCP ports on ${activeHosts.size} responding devices…"
+                            status = "Stage 2/2: checking all ports on ${activeHosts.size} discovered devices…"
                             if (activeHosts.isEmpty()) {
-                                status = "No responding devices found. Check Wi-Fi and router client isolation."
+                                status = "No devices responded. Check Wi-Fi client isolation or guest-network settings."
                             } else {
-                                val remainingPorts = (1..65535).filterNot { it in NetworkScanner.commonPorts.toSet() }
+                                val commonPortSet = NetworkScanner.commonPorts.toSet()
+                                val remainingPorts = (1..65535).filterNot { it in commonPortSet }
                                 val extra = NetworkScanner.scan(activeHosts, remainingPorts) { done, total ->
                                     status = "Stage 2/2: remaining ports — $done / $total checks"
                                 }
                                 results = activeHosts.map { host ->
-                                    HostResult(host, (common[host].orEmpty() + extra[host].orEmpty()).distinctBy { it.port }.sortedBy { it.port })
+                                    HostResult(host, (common[host].orEmpty() + extra[host].orEmpty())
+                                        .distinctBy { it.port }.sortedBy { it.port })
                                 }
                                 status = "Scan complete: ${activeHosts.size} devices, ${results.sumOf { it.ports.size }} open TCP ports."
                             }
@@ -213,6 +222,28 @@ object NetworkScanner {
                     }
                 }
             }.awaitAll().filterNotNull()
+        }
+    }
+
+    /**
+     * Returns IPv4 neighbors with a completed ARP entry from the system neighbor table.
+     * This is best-effort: Android versions/OEMs may restrict access to /proc/net/arp.
+     */
+    fun readArpHosts(subnetHosts: List<String>): List<String> {
+        return try {
+            val allowed = subnetHosts.toHashSet()
+            File("/proc/net/arp").useLines { lines ->
+                lines.drop(1).mapNotNull { line ->
+                    val fields = line.trim().split(Regex("\\s+"))
+                    if (fields.size < 4) return@mapNotNull null
+                    val ip = fields[0]
+                    val flags = fields[2].toIntOrNull(16) ?: 0
+                    val mac = fields[3]
+                    if (ip in allowed && flags != 0 && mac != "00:00:00:00:00:00") ip else null
+                }.toList()
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
