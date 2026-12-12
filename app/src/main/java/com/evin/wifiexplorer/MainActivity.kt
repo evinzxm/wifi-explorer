@@ -131,17 +131,17 @@ fun ExplorerScreen(context: Context) {
                 }
             }
             selected?.let { host ->
-                AlertDialog(
-                    onDismissRequest = { selected = null },
-                    title = { Text("Device ${host.ip}") },
-                    text = {
-                        Text(
-                            if (host.ports.isEmpty()) "No open TCP ports discovered."
-                            else host.ports.joinToString("\n") { "${it.port} — ${it.service}" }
-                        )
-                    },
-                    confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } }
-                )
+                if (host.storageServices.isNotEmpty()) {
+                    StorageConnectionDialog(host = host, onDismiss = { selected = null })
+                } else {
+                    AlertDialog(
+                        onDismissRequest = { selected = null },
+                        title = { Text("Device ${host.ip}") },
+                        text = { Text("No SMB, SFTP or FTP storage service was detected.\n\n" +
+                            host.ports.joinToString("\n") { "${it.port} — ${it.service}" }) },
+                        confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } }
+                    )
+                }
             }
         }
     }
