@@ -172,7 +172,7 @@ object NetworkScanner {
         val networkAddress = ipValue and mask
         val broadcast = networkAddress or (mask xor 0xFFFFFFFFL)
         val count = broadcast - networkAddress - 1
-        require(count in 1..1022) { "Subnet contains $count host addresses; this scanner currently supports up to 1,022." }
+        require(count in 1L..1022L) { "Subnet contains $count host addresses; this scanner currently supports up to 1,022." }
 
         val localIp = address.hostAddress ?: error("Unable to read local IP.")
         val hosts = (networkAddress + 1 until broadcast).mapNotNull { value ->
