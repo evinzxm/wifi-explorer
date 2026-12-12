@@ -25,10 +25,32 @@ fun StorageConnectionDialog(host: HostResult, onDismiss: () -> Unit) {
     var share by remember(host.ip) { mutableStateOf("") }
     var path by remember(host.ip) { mutableStateOf("/") }
     var fingerprint by remember(host.ip) { mutableStateOf("") }
+    var anonymous by remember(host.ip) { mutableStateOf(true) }
     var entries by remember(host.ip) { mutableStateOf<List<RemoteEntry>?>(null) }
     var busy by remember(host.ip) { mutableStateOf(false) }
-    var message by remember(host.ip) { mutableStateOf("Enter credentials for a share or server account you are authorized to access.") }
+    var message by remember(host.ip) {
+        mutableStateOf("Try guest/anonymous access first where the server permits it. SFTP always requires credentials.")
+    }
     val scope = rememberCoroutineScope()
+
+    fun connect() {
+        busy = true
+        message = if (anonymous && protocol != "SFTP") "Trying public guest access…" else "Connecting…"
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    StorageBrowser.list(protocol, host.ip, username, password, domain, share, path, fingerprint, anonymous)
+                }
+                entries = result
+                message = "Connected. ${result.size} entries found."
+            } catch (e: Exception) {
+                entries = null
+                message = e.message ?: "Connection failed. This server may require credentials."
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -43,44 +65,45 @@ fun StorageConnectionDialog(host: HostResult, onDismiss: () -> Unit) {
                     protocols.forEach { p ->
                         FilterChip(selected = protocol == p, onClick = {
                             protocol = p
+                            anonymous = p != "SFTP"
                             entries = null
-                            path = "/"
-                            message = "Enter the credentials for $p."
+                            path = if (p == "SFTP") "." else "/"
+                            message = if (p == "SFTP") "SFTP requires credentials and a verified host fingerprint."
+                                else "Guest/anonymous access will be tried first."
                         }, label = { Text(p) })
                     }
                 }
-                OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true)
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                if (protocol != "SFTP") {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = anonymous, onCheckedChange = {
+                            anonymous = it
+                            entries = null
+                        })
+                        Text(if (protocol == "SMB") "Try SMB Guest access" else "Try FTP Anonymous access")
+                    }
+                }
+                if (!anonymous || protocol == "SFTP") {
+                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
                 if (protocol == "SMB") {
-                    OutlinedTextField(value = share, onValueChange = { share = it }, label = { Text("Share name (e.g. Shared)") }, singleLine = true)
-                    OutlinedTextField(value = domain, onValueChange = { domain = it }, label = { Text("Domain (optional)") }, singleLine = true)
+                    OutlinedTextField(value = share, onValueChange = { share = it }, label = { Text("Share name (e.g. Shared)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (!anonymous) {
+                        OutlinedTextField(value = domain, onValueChange = { domain = it }, label = { Text("Domain (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 if (protocol == "SFTP") {
-                    OutlinedTextField(value = fingerprint, onValueChange = { fingerprint = it }, label = { Text("Verified host fingerprint (SHA256:...)") }, singleLine = true)
-                    Text("For security, SFTP requires you to verify the server fingerprint using a trusted source before connecting.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = fingerprint, onValueChange = { fingerprint = it }, label = { Text("Verified host fingerprint (SHA256:...)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("Verify the server fingerprint using a trusted source before connecting.", style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedTextField(value = path, onValueChange = { path = it }, label = { Text("Remote folder path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(
-                    enabled = !busy && username.isNotBlank() && password.isNotEmpty() &&
+                    enabled = !busy && (anonymous && protocol != "SFTP" || (username.isNotBlank() && password.isNotEmpty())) &&
                         (protocol != "SMB" || share.isNotBlank()) &&
                         (protocol != "SFTP" || fingerprint.startsWith("SHA256:")),
-                    onClick = {
-                        busy = true
-                        message = "Connecting…"
-                        scope.launch {
-                            try {
-                                val result = withContext(Dispatchers.IO) {
-                                    StorageBrowser.list(protocol, host.ip, username, password, domain, share, path, fingerprint)
-                                }
-                                entries = result
-                                message = "Connected. ${result.size} entries found."
-                            } catch (e: Exception) {
-                                entries = null
-                                message = e.message ?: "Connection failed."
-                            } finally { busy = false }
-                        }
-                    }
-                ) { Text(if (busy) "Connecting…" else "Connect / Refresh") }
+                    onClick = { connect() },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (busy) "Connecting…" else if (anonymous && protocol != "SFTP") "Try public access / Refresh" else "Connect / Refresh") }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(message, style = MaterialTheme.typography.bodySmall)
                 entries?.let { files ->
@@ -88,7 +111,8 @@ fun StorageConnectionDialog(host: HostResult, onDismiss: () -> Unit) {
                     TextButton(onClick = {
                         path = parentRemotePath(path, protocol)
                         entries = null
-                    }, enabled = path.trimEnd('/', '\\').isNotEmpty() && path != "/" && path != ".") {
+                        connect()
+                    }, enabled = path.trimEnd('/', '\\\\').isNotEmpty() && path != "/" && path != ".") {
                         Text("Up one folder")
                     }
                     files.forEach { entry ->
@@ -96,18 +120,7 @@ fun StorageConnectionDialog(host: HostResult, onDismiss: () -> Unit) {
                             Modifier.fillMaxWidth().clickable(enabled = entry.isDirectory && !busy) {
                                 path = childRemotePath(path, entry.name, protocol)
                                 entries = null
-                                busy = true
-                                scope.launch {
-                                    try {
-                                        val result = withContext(Dispatchers.IO) {
-                                            StorageBrowser.list(protocol, host.ip, username, password, domain, share, path, fingerprint)
-                                        }
-                                        entries = result
-                                        message = "Folder opened."
-                                    } catch (e: Exception) {
-                                        message = e.message ?: "Could not open folder."
-                                    } finally { busy = false }
-                                }
+                                connect()
                             }.padding(vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -124,15 +137,15 @@ fun StorageConnectionDialog(host: HostResult, onDismiss: () -> Unit) {
 }
 
 private fun parentRemotePath(path: String, protocol: String): String {
-    val normalized = path.trimEnd('/', '\\')
+    val normalized = path.trimEnd('/', '\\\\')
     if (normalized.isBlank() || normalized == ".") return if (protocol == "SFTP") "." else "/"
     val parent = normalized.substringBeforeLast('/', "")
     return if (parent.isBlank()) if (protocol == "SFTP") "." else "/" else parent
 }
 
 private fun childRemotePath(path: String, name: String, protocol: String): String {
-    val separator = if (protocol == "SMB") "\\" else "/"
-    val base = path.trimEnd('/', '\\')
+    val separator = if (protocol == "SMB") "\\\\" else "/"
+    val base = path.trimEnd('/', '\\\\')
     return if (base.isBlank() || base == ".") name else "$base$separator$name"
 }
 
