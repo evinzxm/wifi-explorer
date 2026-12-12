@@ -37,5 +37,7 @@ dependencies {
     implementation("com.hierynomus:smbj:0.15.0")
     implementation("com.hierynomus:sshj:0.41.2")
     implementation("commons-net:commons-net:3.13.0")
+    // Keep Bouncy Castle modules aligned to avoid duplicate classes.
+    implementation("org.bouncycastle:bcutil-jdk18on:1.85.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
