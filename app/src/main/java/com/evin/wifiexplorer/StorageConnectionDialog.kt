@@ -112,7 +112,7 @@ fun StorageConnectionDialog(host: HostResult, onDismiss: () -> Unit) {
                         path = parentRemotePath(path, protocol)
                         entries = null
                         connect()
-                    }, enabled = path.trimEnd('/', '\\\\').isNotEmpty() && path != "/" && path != ".") {
+                    }, enabled = path.trimEnd('/', '\\').isNotEmpty() && path != "/" && path != ".") {
                         Text("Up one folder")
                     }
                     files.forEach { entry ->
@@ -137,7 +137,7 @@ fun StorageConnectionDialog(host: HostResult, onDismiss: () -> Unit) {
 }
 
 private fun parentRemotePath(path: String, protocol: String): String {
-    val normalized = path.trimEnd('/', '\\\\')
+    val normalized = path.trimEnd('/', '\\')
     if (normalized.isBlank() || normalized == ".") return if (protocol == "SFTP") "." else "/"
     val parent = normalized.substringBeforeLast('/', "")
     return if (parent.isBlank()) if (protocol == "SFTP") "." else "/" else parent
@@ -145,7 +145,7 @@ private fun parentRemotePath(path: String, protocol: String): String {
 
 private fun childRemotePath(path: String, name: String, protocol: String): String {
     val separator = if (protocol == "SMB") "\\\\" else "/"
-    val base = path.trimEnd('/', '\\\\')
+    val base = path.trimEnd('/', '\\')
     return if (base.isBlank() || base == ".") name else "$base$separator$name"
 }
 
