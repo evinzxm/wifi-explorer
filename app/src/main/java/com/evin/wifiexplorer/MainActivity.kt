@@ -73,35 +73,32 @@ fun ExplorerScreen(context: Context) {
                             status = "Reading the active network subnet…"
                             val subnet = NetworkScanner.getSubnet(context)
                             status = "Discovering devices on ${subnet.localIp}/${subnet.prefixLength}…"
-                            val pinged = NetworkScanner.pingHosts(subnet.hosts)
-                            results = pinged.map { HostResult(it, emptyList()) }
-                            status = "Stage 1/2: probing ${subnet.hosts.size} addresses for common TCP services…"
-                            val common = NetworkScanner.scan(subnet.hosts, NetworkScanner.commonPorts) { done, total ->
-                                status = "Stage 1/2: TCP discovery — $done / $total checks"
+                            // Run reachability checks and a small set of common TCP probes together.
+                            // TCP attempts also help populate Android's neighbor (ARP) cache.
+                            val discovery = coroutineScope {
+                                val pingTask = async { NetworkScanner.pingHosts(subnet.hosts) }
+                                val tcpTask = async {
+                                    NetworkScanner.scan(subnet.hosts, NetworkScanner.commonPorts) { done, total ->
+                                        status = "Discovering devices: TCP probes — $done / $total checks"
+                                    }
+                                }
+                                pingTask.await() to tcpTask.await()
                             }
-
-                            // TCP attempts populate the kernel neighbor (ARP) cache even when a
-                            // device has no listening TCP service. Use valid ARP entries as an
-                            // additional discovery signal instead of requiring ping or open ports.
+                            val pinged = discovery.first
+                            val common = discovery.second
+                            // Completed neighbor entries can identify hosts even if they block ping
+                            // and have no common TCP service. Android neighbor-table access is best-effort.
                             val arpHosts = NetworkScanner.readArpHosts(subnet.hosts)
                             val activeHosts = (pinged + arpHosts + common.filterValues { it.isNotEmpty() }.keys)
                                 .distinct().sorted()
 
-                            results = activeHosts.map { HostResult(it, common[it].orEmpty().sortedBy { p -> p.port }) }
-                            status = "Stage 2/2: checking all ports on ${activeHosts.size} discovered devices…"
-                            if (activeHosts.isEmpty()) {
-                                status = "No devices responded. Check Wi-Fi client isolation or guest-network settings."
+                            results = activeHosts.map { host ->
+                                HostResult(host, common[host].orEmpty().sortedBy { it.port })
+                            }
+                            status = if (activeHosts.isEmpty()) {
+                                "No peer devices detected. Android may restrict neighbor-table access, or Wi-Fi client isolation may be enabled."
                             } else {
-                                val commonPortSet = NetworkScanner.commonPorts.toSet()
-                                val remainingPorts = (1..65535).filterNot { it in commonPortSet }
-                                val extra = NetworkScanner.scan(activeHosts, remainingPorts) { done, total ->
-                                    status = "Stage 2/2: remaining ports — $done / $total checks"
-                                }
-                                results = activeHosts.map { host ->
-                                    HostResult(host, (common[host].orEmpty() + extra[host].orEmpty())
-                                        .distinctBy { it.port }.sortedBy { it.port })
-                                }
-                                status = "Scan complete: ${activeHosts.size} devices, ${results.sumOf { it.ports.size }} open TCP ports."
+                                "Discovery complete: ${activeHosts.size} devices found; common TCP ports checked."
                             }
                         } catch (e: CancellationException) {
                             status = "Scan cancelled."
